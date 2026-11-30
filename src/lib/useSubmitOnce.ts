@@ -28,6 +28,9 @@ export function useSubmitOnce() {
   const busy = useRef(false);
   return (action: (fd: FormData) => Promise<void> | void) => ({
     onSubmit: (e: FormEvent<HTMLFormElement>) => {
+      // A nested form's submit can bubble here through a portal. Our action
+      // won't run for it, so taking the lock would never be released.
+      if (e.target !== e.currentTarget) return;
       if (busy.current) e.preventDefault();
       else busy.current = true;
     },
