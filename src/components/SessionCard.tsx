@@ -133,6 +133,57 @@ export function SessionCard({
     setDirty(false);
   }
 
+  // "✓ Saved" beside the buttons — stays until she types again. The toast
+  // alone lasts 2.5s and is easy to miss, which made a save that worked look
+  // like a button that did nothing.
+  const [justSaved, setJustSaved] = useState(false);
+
+  const save = submitOnce(async (fd) => {
+    const isMarkComplete = fd.get("markComplete") === "true";
+    setError(null);
+    try {
+      const saved = await updateSession(fd);
+      // Save succeeded — clear the dirty flag so collapsing /
+      // navigating away no longer prompts.
+      setDirty(false);
+      setJustSaved(true);
+      notify({
+        kind: "success",
+        title: isMarkComplete ? "Session marked complete" : "Session saved",
+        ttlMs: 2500,
+      });
+      if (saved?.invoiceError) {
+        notify({
+          kind: "warning",
+          title: "Invoice didn't generate",
+          body: saved.invoiceError,
+          ttlMs: 8000,
+        });
+      }
+      // If she just marked it complete AND hasn't done the closing
+      // ritual on this session yet, open the ritual modal. The
+      // ritual is opt-in (Skip for now is a valid choice) — it
+      // just appears, doesn't insist.
+      if (isMarkComplete && !session.closingCompletedAt) {
+        setClosingOpen(true);
+      }
+    } catch (err) {
+      rethrowIfRedirect(err);
+      const info = describeSaveError(err);
+      setError(info.message);
+      if (info.offline) {
+        notify({
+          kind: "warning",
+          title: "You're offline",
+          body: "Your typing is saved locally — try again once you're back online.",
+          ttlMs: 10000,
+        });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  });
+
   const isScheduled = session.status === "scheduled";
   const isCompleted = session.status === "completed";
   const isCancelled = session.status === "cancelled";
@@ -220,53 +271,19 @@ export function SessionCard({
       {open && (
         <div className="border-t border-ink-100 px-4 py-4 bg-ink-50/40 space-y-4">
           <form
-            {...submitOnce(async (fd) => {
-              const isMarkComplete = fd.get("markComplete") === "true";
-              setSubmitting(true);
-              setError(null);
-              try {
-                const saved = await updateSession(fd);
-                // Save succeeded — clear the dirty flag so collapsing /
-                // navigating away no longer prompts.
-                setDirty(false);
-                notify({
-                  kind: "success",
-                  title: isMarkComplete ? "Session marked complete" : "Session saved",
-                  ttlMs: 2500,
-                });
-                if (saved?.invoiceError) {
-                  notify({
-                    kind: "warning",
-                    title: "Invoice didn't generate",
-                    body: saved.invoiceError,
-                    ttlMs: 8000,
-                  });
-                }
-                // If she just marked it complete AND hasn't done the closing
-                // ritual on this session yet, open the ritual modal. The
-                // ritual is opt-in (Skip for now is a valid choice) — it
-                // just appears, doesn't insist.
-                if (isMarkComplete && !session.closingCompletedAt) {
-                  setClosingOpen(true);
-                }
-              } catch (err) {
-                rethrowIfRedirect(err);
-                const info = describeSaveError(err);
-                setError(info.message);
-                if (info.offline) {
-                  notify({
-                    kind: "warning",
-                    title: "You're offline",
-                    body: "Your typing is saved locally — try again once you're back online.",
-                    ttlMs: 10000,
-                  });
-                }
-              } finally {
-                setSubmitting(false);
+            action={save.action}
+            onSubmit={(e) => {
+              save.onSubmit(e);
+              // "Saving…" has to be set HERE. Inside the action it's part of
+              // React's transition and doesn't paint until the save is over —
+              // so the button sat there looking like it had ignored the click.
+              if (e.target === e.currentTarget && !e.defaultPrevented) {
+                setSubmitting(true);
               }
-            })}
+            }}
             onInput={() => {
               if (!dirty) setDirty(true);
+              if (justSaved) setJustSaved(false);
             }}
             className="space-y-4"
           >
@@ -421,6 +438,11 @@ export function SessionCard({
                 <span className="text-[11px] text-amber-700 flex items-center gap-1 mr-auto">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                   Unsaved changes
+                </span>
+              )}
+              {justSaved && !dirty && !submitting && (
+                <span className="text-[11px] text-green-700 mr-auto" role="status">
+                  ✓ Saved
                 </span>
               )}
               {/* Only once it has started. Offered on future sessions, this

@@ -112,12 +112,25 @@ export function SessionsLog({
   const visible = sessions.slice(0, visibleCount);
   const remaining = sessions.length - visible.length;
 
-  // Auto-expand only ONE card: the soonest upcoming (scheduled) session — the
-  // one she's most likely acting on. Everything else starts collapsed so the
-  // browser doesn't mount hundreds of forms at once. "Soonest upcoming" =
-  // the last scheduled row in a desc-sorted list.
+  // Auto-expand only ONE card: the scheduled session CLOSEST TO NOW — the one
+  // she just held and is writing up, or the next one coming. Everything else
+  // starts collapsed so the browser doesn't mount hundreds of forms at once.
+  //
+  // This used to be "the oldest scheduled row", which is only the upcoming one
+  // when every past session has been marked complete. With a few never-closed
+  // sessions in the history it opened the OLDEST of them instead — so a reload
+  // after wrapping up today's session dropped her on a card from weeks ago,
+  // "Save & mark complete" button and all.
+  const [now] = useState(() => Date.now());
+  const distance = (s: Session) =>
+    Math.abs(new Date(s.scheduledAt).getTime() - now);
   const firstOpenId =
-    [...visible].reverse().find((s) => s.status === "scheduled")?.id ?? null;
+    visible
+      .filter((s) => s.status === "scheduled")
+      .reduce<Session | null>(
+        (best, s) => (!best || distance(s) < distance(best) ? s : best),
+        null
+      )?.id ?? null;
 
   const groups = groupByMonth(visible, timeZone);
 
