@@ -44,6 +44,7 @@ import { MeetLinkEditor } from "./MeetLinkEditor";
 import { EditSeriesDialog } from "./EditSeriesDialog";
 import { useSubmitOnce } from "@/lib/useSubmitOnce";
 import { FeelingRatingField } from "./FeelingRatingField";
+import { SummarizeTranscriptButton } from "./SummarizeTranscriptButton";
 
 const STATUS_CHIP: Record<string, string> = {
   scheduled: "bg-plum-100 text-plum-700",
@@ -352,6 +353,9 @@ export function SessionCard({
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-500">
                   ✨ From the meeting
                 </div>
+                {session.transcript && !session.aiSummary && (
+                  <SummarizeTranscriptButton sessionId={session.id} />
+                )}
                 {session.aiSummaryTldr && (
                   <div className="rounded-md border border-plum-100 bg-plum-50/70 p-2.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-plum-700 mb-1">

@@ -91,3 +91,68 @@ export async function attachInPersonTranscript(
   revalidatePath(`/clients/${row.clientId}`);
   return { ok: true, summaryChars: generated.notes.length };
 }
+
+// "Write the summary" — for a session whose transcript is saved but whose
+// summary never arrived (the AI step failed, or the notetaker was called off
+// before it ran). Reads the STORED transcript, so there's nothing to paste,
+// and fills the same "From the meeting" fields the automatic route does.
+export async function summarizeStoredTranscript(
+  sessionId: string
+): Promise<AttachTranscriptResult> {
+  const { accountId } = await requireSession();
+  const [row] = await db
+    .select({
+      clientId: sessions.clientId,
+      type: sessions.type,
+      transcript: sessions.transcript,
+      receivedAt: sessions.recallTranscriptReceivedAt,
+    })
+    .from(sessions)
+    .where(and(eq(sessions.accountId, accountId), eq(sessions.id, sessionId)))
+    .limit(1);
+  if (!row) return { ok: false, error: "Session not found." };
+  const text = (row.transcript ?? "").trim();
+  if (text.length < 50) {
+    return { ok: false, error: "There's no transcript on this session to summarize." };
+  }
+
+  const [client] = await db
+    .select()
+    .from(clients)
+    .where(and(eq(clients.accountId, accountId), eq(clients.id, row.clientId)))
+    .limit(1);
+
+  let generated: { notes: string; tldr: string };
+  try {
+    generated = await generateNotesFromTranscript({
+      transcript: text,
+      clientFirstName:
+        client?.fullName.split(" ")[0] ?? client?.fullName ?? null,
+      clientWorkingOn: client?.workingOn ?? null,
+      sessionType: row.type,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Couldn't write the summary: ${err.message}`
+          : "Couldn't write the summary. Try again.",
+    };
+  }
+
+  await db
+    .update(sessions)
+    .set({
+      aiSummary: generated.notes,
+      aiSummaryTldr: generated.tldr || null,
+      // Marks the transcript as handled, so the background notetaker check
+      // doesn't write a second summary over this one.
+      recallTranscriptReceivedAt: row.receivedAt ?? new Date(),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(sessions.accountId, accountId), eq(sessions.id, sessionId)));
+
+  revalidatePath(`/clients/${row.clientId}`);
+  return { ok: true, summaryChars: generated.notes.length };
+}
