@@ -70,7 +70,7 @@ export function RecallBotChip({
             status === "pending_auto"
               ? "A notetaker will be sent to this Meet about 40 minutes before the session starts."
               : status === "in_waiting_room"
-                ? "The notetaker is in the Meet lobby. Click Admit in Meet — it gives up after 20 minutes."
+                ? "The notetaker is in the Meet lobby. Click Admit in Meet — it gives up after 10 minutes."
                 : status === "not_admitted"
                   ? "The notetaker waited in the Meet lobby and was never admitted, so nothing was recorded. Next time click Admit when it knocks."
                   : status === "no_recording"

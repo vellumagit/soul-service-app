@@ -20,7 +20,7 @@
 //   "cancelled"    — the practitioner called the bot off; the sweep leaves it alone
 // Once a bot exists, `recall_bot_id` is set and the status mirrors Recall's.
 import "server-only";
-import { and, asc, eq, gte, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { practitionerSettings, sessions } from "@/db/schema";
 import {
@@ -37,6 +37,13 @@ import { reportError } from "./observability";
 export const RECALL_PENDING_AUTO = "pending_auto";
 /** Status marker for "the practitioner called the bot off — don't re-add". */
 export const RECALL_CANCELLED = "cancelled";
+
+/** Sessions shorter than this never get an AUTOMATIC notetaker. Through
+ *  December 2026, 69 bots went to 5-minute sessions (weekly series where
+ *  nobody opens the Meet) and one recorded anything — the rest each sat in
+ *  the lobby, billed, until they gave up. "Add notetaker" on the card still
+ *  works for any length; this only stops the auto-add. */
+export const MIN_AUTO_NOTETAKER_MINUTES = 15;
 
 /** How far ahead the sweep looks. With a 10-minute cron this catches every
  *  session on the first tick that lands within the window. */
@@ -64,6 +71,20 @@ export async function scheduleDueRecallBots(
   const stats: RecallSweepStats = { due: 0, created: 0, failed: 0, errors: [] };
   if (!recallConfigured()) return stats;
 
+  // Un-queue short sessions so the card stops promising "Notetaker queued"
+  // for a bot the sweep below will never send. Also covers a session that
+  // was queued and later shortened.
+  await db
+    .update(sessions)
+    .set({ recallBotStatus: null, updatedAt: now })
+    .where(
+      and(
+        eq(sessions.recallBotStatus, RECALL_PENDING_AUTO),
+        isNull(sessions.recallBotId),
+        lt(sessions.durationMinutes, MIN_AUTO_NOTETAKER_MINUTES)
+      )
+    );
+
   const windowStart = new Date(now.getTime() - GRACE_MINUTES * 60 * 1000);
   const windowEnd = new Date(now.getTime() + LEAD_MINUTES * 60 * 1000);
 
@@ -87,6 +108,7 @@ export async function scheduleDueRecallBots(
         eq(sessions.status, "scheduled"),
         isNotNull(sessions.meetUrl),
         isNull(sessions.recallBotId),
+        gte(sessions.durationMinutes, MIN_AUTO_NOTETAKER_MINUTES),
         or(
           isNull(sessions.recallBotStatus),
           eq(sessions.recallBotStatus, RECALL_PENDING_AUTO)
@@ -177,6 +199,7 @@ export async function queueRecallForSeries(
         isNotNull(sessions.meetUrl),
         isNull(sessions.recallBotId),
         isNull(sessions.recallBotStatus),
+        gte(sessions.durationMinutes, MIN_AUTO_NOTETAKER_MINUTES),
         sql`${sessions.scheduledAt} > ${now.toISOString()}`
       )
     )

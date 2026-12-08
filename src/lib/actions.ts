@@ -1844,6 +1844,7 @@ async function maybeAutoAddRecallBot(
         scheduledAt: sessions.scheduledAt,
         meetUrl: sessions.meetUrl,
         existingBotId: sessions.recallBotId,
+        durationMinutes: sessions.durationMinutes,
       })
       .from(sessions)
       .where(
@@ -1851,6 +1852,9 @@ async function maybeAutoAddRecallBot(
       )
       .limit(1);
     if (!sess || !sess.meetUrl || sess.existingBotId) return;
+    // Too short to be worth an automatic bot — see MIN_AUTO_NOTETAKER_MINUTES.
+    const { MIN_AUTO_NOTETAKER_MINUTES } = await import("./recall-scheduler");
+    if (sess.durationMinutes < MIN_AUTO_NOTETAKER_MINUTES) return;
 
     const scheduledAt = new Date(sess.scheduledAt);
     const minutesFromNow =
