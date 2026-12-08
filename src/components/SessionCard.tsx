@@ -712,6 +712,7 @@ export function SessionCard({
                   <ControlRow label="Notetaker">
                     <RecallBotChip
                       sessionId={session.id}
+                      botId={session.recallBotId}
                       status={session.recallBotStatus}
                       hasMeetUrl={!!session.meetUrl}
                       scheduledAt={new Date(session.scheduledAt)}

@@ -24,6 +24,7 @@ import {
 } from "@/db/schema";
 import { asc, and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { getSettings } from "@/db/queries";
+import { notetakerBlockedReason } from "./recall-status";
 import { requireSession } from "./session-cookies";
 import { reportError } from "./observability";
 import {
@@ -2126,6 +2127,8 @@ export async function addBotToSessionNow(
         scheduledAt: sessions.scheduledAt,
         meetUrl: sessions.meetUrl,
         existingBotId: sessions.recallBotId,
+        existingBotStatus: sessions.recallBotStatus,
+        transcriptAt: sessions.recallTranscriptReceivedAt,
       })
       .from(sessions)
       .where(
@@ -2140,13 +2143,17 @@ export async function addBotToSessionNow(
           "This session doesn't have a Meet URL yet. Schedule it through Google Calendar first.",
       };
     }
-    if (sess.existingBotId) {
-      return {
-        ok: false,
-        error:
-          "A bot is already attached to this session. Cancel it from the dashboard if you want to spawn a fresh one.",
-      };
-    }
+    // Asks "is a notetaker still live?", not "has one ever existed?". The old
+    // check was the latter, so a bot that ended in done / fatal / not_admitted
+    // / no_recording locked the session out of ever having another — and told
+    // her to cancel it from a dashboard that hides Cancel in exactly those
+    // states. See recall-status.ts.
+    const blocked = notetakerBlockedReason(
+      sess.existingBotId,
+      sess.existingBotStatus,
+      sess.transcriptAt
+    );
+    if (blocked) return { ok: false, error: blocked };
 
     const [settings] = await db
       .select({ botName: practitionerSettings.recallBotName })
