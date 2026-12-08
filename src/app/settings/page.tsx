@@ -1,4 +1,9 @@
+import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import {
+  NotetakerSpendCard,
+  NotetakerSpendSkeleton,
+} from "@/components/NotetakerSpendCard";
 import {
   getSettings,
   listClientsForPicker,
@@ -138,6 +143,18 @@ export default async function SettingsPage({
 
         {/* Panels OUTSIDE the settings form. Each of these saves itself, so
             unlike the form's sections they can unmount freely. */}
+        {/* Spend counter — first thing on the first tab. Rendered before the
+            form, so it sits above the "Your practice" fields. */}
+        <SettingsPanel tab="practice">
+          <Suspense fallback={<NotetakerSpendSkeleton />}>
+            <NotetakerSpendCard
+              accountId={accountId}
+              timeZone={settings.timezone}
+              recallEnabled={settings.recallEnabled}
+            />
+          </Suspense>
+        </SettingsPanel>
+
         <SettingsPanel tab="connections">
           <div className="mb-5">
             <GoogleCalendarSection

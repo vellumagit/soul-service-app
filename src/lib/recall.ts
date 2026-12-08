@@ -66,6 +66,21 @@ function getAuthHeader(): string {
   return `Token ${key}`;
 }
 
+/** Authenticated GET against the Recall API. Takes a path ("/bot/?…") or the
+ *  absolute `next` URL a paginated response hands back. */
+export async function recallGet<T>(pathOrUrl: string): Promise<T> {
+  const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${getApiBase()}${pathOrUrl}`;
+  const res = await fetch(url, {
+    headers: { Authorization: getAuthHeader() },
+    signal: AbortSignal.timeout(RECALL_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Recall GET ${pathOrUrl} failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+  return (await res.json()) as T;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // createBot — schedule a meeting bot.
 //
