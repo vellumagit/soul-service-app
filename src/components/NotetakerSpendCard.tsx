@@ -93,15 +93,6 @@ export function NotetakerSpendView({ spend }: { spend: NotetakerSpend }) {
         <Month label={lastMonth.label} t={lastMonth} current={false} />
       </div>
 
-      {thisMonth.notAdmitted > 0 && (
-        <p className="mt-3 text-xs rounded p-2 border leading-relaxed bg-amber-50 border-amber-200 text-amber-800">
-          {duration(thisMonth.notAdmittedSec)} of this month&rsquo;s time (about{" "}
-          {money(thisMonth.notAdmittedCost)}) was the notetaker waiting in the Meet lobby without being let in,{" "}
-          {plural(thisMonth.notAdmitted, "time", "times")}. Clicking <strong>Admit</strong> when it knocks
-          means you get notes for that money.
-        </p>
-      )}
-
       <div className="mt-4 pt-4 border-t border-ink-100 text-[11px] text-ink-500 leading-relaxed">
         <strong className="text-ink-700">How it&rsquo;s counted:</strong> Recall charges{" "}
         {money(RECALL_RATES.botPerHour)} for every hour the notetaker is in your call, including time

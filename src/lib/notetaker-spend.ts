@@ -21,10 +21,6 @@ export type SpendTotals = {
   billedSec: number;
   recordedSec: number;
   cost: number;
-  /** Bots that knocked and were never admitted, and what that time cost. */
-  notAdmitted: number;
-  notAdmittedSec: number;
-  notAdmittedCost: number;
 };
 
 export type NotetakerSpend = {
@@ -39,9 +35,6 @@ const empty = (): SpendTotals => ({
   billedSec: 0,
   recordedSec: 0,
   cost: 0,
-  notAdmitted: 0,
-  notAdmittedSec: 0,
-  notAdmittedCost: 0,
 });
 
 function monthLabel(year: number, month0: number): string {
@@ -72,14 +65,9 @@ async function computeSpend(accountId: string, timeZone: string): Promise<Noteta
     t.billedSec += u.billedSec;
     t.recordedSec += u.recordedSec;
     if (u.outcome === "recorded") t.recorded++;
-    if (u.outcome === "waiting_room") {
-      t.notAdmitted++;
-      t.notAdmittedSec += u.billedSec;
-    }
   }
   for (const t of [thisMonth, lastMonth]) {
     t.cost = estimateCost(t.billedSec, t.recordedSec);
-    t.notAdmittedCost = estimateCost(t.notAdmittedSec, 0);
   }
 
   return {
@@ -95,7 +83,7 @@ const cachedSpend = unstable_cache(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async (accountId: string, timeZone: string, _monthKey: string) =>
     computeSpend(accountId, timeZone),
-  ["notetaker-spend-v1"],
+  ["notetaker-spend-v2"],
   { revalidate: 3600 }
 );
 
