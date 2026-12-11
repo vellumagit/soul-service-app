@@ -119,7 +119,7 @@ export async function GET(request: Request) {
 
   // Monthly usage bill (notetaker + database) for the practitioner, and a
   // read-back of any bill still waiting on payment. Daily window: the bill is
-  // due from the 2nd of the month and the claim row makes it run once, so a
+  // due from the 1st of the month and the claim row makes it run once, so a
   // missed day just bills on the next. No-op unless USAGE_BILLING_ACCOUNT_ID
   // is set. Best-effort.
   let usageBilling: unknown = null;

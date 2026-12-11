@@ -6,7 +6,8 @@
 // account — that one holds what clients pay her, and a Standard connected
 // account can't be debited by the platform anyway.
 //
-// Each month (on the 2nd, her time, at the daily ~04:00 UTC cron tick):
+// Each month, on the 1st (her time) — in practice the daily ~04:00 UTC cron
+// tick, which in North American zones is the evening of the 1st:
 //   1. work out last month's notetaker + database cost (same maths as the
 //      Settings cost card);
 //   2. under the minimum → record it as "carried_forward"; it rides on the
@@ -42,6 +43,13 @@ const DAYS_UNTIL_DUE = 14;
 
 export function usageBillingAccountId(): string | null {
   return process.env.USAGE_BILLING_ACCOUNT_ID || null;
+}
+
+/** First month to bill, "YYYY-MM" (USAGE_BILLING_FIRST_PERIOD). Earlier
+ *  months are never billed. Unset = bill from the previous month on. */
+export function usageBillingFirstPeriod(): string | null {
+  const v = process.env.USAGE_BILLING_FIRST_PERIOD?.trim();
+  return v && /^\d{4}-\d{2}$/.test(v) ? v : null;
 }
 
 /** Billing is on for this account: Stripe set up + it's the billed account. */
@@ -191,12 +199,17 @@ export async function runMonthlyUsageBilling(now: Date = new Date()): Promise<Mo
   const row = await loadBillingRow(accountId);
   const tz = resolveTimeZone(row.timezone);
   const today = zonedYearMonthDay(now, tz);
-  // Wait until the 2nd: the last bots of the month have finished and Neon's
-  // usage (≈15 min behind) has settled.
-  if (today.day < 2) return { ran: false, reason: "too early in the month" };
+  // Any day of the new month (her time) bills the month before. The cron
+  // only calls this at ~04:00 UTC, so in her zone that's the evening of the
+  // 1st — long enough after midnight for the last bots to finish and Neon's
+  // usage (≈15 min behind) to settle. A missed day bills on the next.
   const year = today.month0 === 0 ? today.year - 1 : today.year;
   const month0 = today.month0 === 0 ? 11 : today.month0 - 1;
   const period = periodOf(year, month0);
+  // Never bill a month before billing was meant to start — otherwise turning
+  // it on mid-month would immediately bill the whole previous month.
+  const first = usageBillingFirstPeriod();
+  if (first && period < first) return { ran: false, reason: `${period} is before USAGE_BILLING_FIRST_PERIOD ${first}` };
 
   // Claim the month. If a row already exists (billed, carried, or another
   // tick is mid-flight) there's nothing to do.
