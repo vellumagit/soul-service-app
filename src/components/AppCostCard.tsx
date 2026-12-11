@@ -7,6 +7,14 @@ import { getNotetakerSpend, type NotetakerSpend, type SpendTotals } from "@/lib/
 import { getDatabaseSpend, type DatabaseSpend } from "@/lib/database-spend";
 import { RECALL_RATES } from "@/lib/recall-usage";
 import { NEON_RATES, type NeonMonth } from "@/lib/neon-usage";
+import {
+  MIN_BILL_CENTS,
+  getBillingCardLabel,
+  listUsageBills,
+  syncOpenUsageBills,
+  usageBillingEnabledFor,
+} from "@/lib/usage-billing";
+import type { UsageBill } from "@/db/schema";
 
 /** A service's numbers: loaded, failed to load, or not set up (null). */
 type Loaded<T> = T | "error" | null;
@@ -100,6 +108,100 @@ function Month({
   );
 }
 
+/** What the card shows about paying for it. null = billing not set up for
+ *  this account (the card is then just the counter). */
+export type BillingInfo = {
+  cardLabel: string | null;
+  bills: Pick<UsageBill, "period" | "totalCents" | "status" | "hostedInvoiceUrl">[];
+  /** ?billing= flag after coming back from the card page. */
+  flash: string | null;
+} | null;
+
+const periodLabel = (period: string) =>
+  new Date(`${period}-15T00:00:00Z`).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+function BillStatus({ bill }: { bill: NonNullable<BillingInfo>["bills"][number] }) {
+  const pay = bill.hostedInvoiceUrl ? (
+    <a
+      href={bill.hostedInvoiceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-plum-700 font-medium hover:underline"
+    >
+      Pay now →
+    </a>
+  ) : null;
+  switch (bill.status) {
+    case "paid":
+      return <span className="text-green-700">Paid</span>;
+    case "carried_forward":
+      return <span className="text-ink-500">Added to the next bill</span>;
+    case "failed":
+      return (
+        <span className="text-amber-700">
+          Card declined {pay && <>· {pay}</>}
+        </span>
+      );
+    default:
+      return <span className="text-ink-700">Due {pay && <>· {pay}</>}</span>;
+  }
+}
+
+function Billing({ billing }: { billing: NonNullable<BillingInfo> }) {
+  const min = money(MIN_BILL_CENTS / 100);
+  return (
+    <div className="mt-4 pt-4 border-t border-ink-100">
+      <h3 className="text-xs font-semibold text-ink-900">Paying for it</h3>
+      {billing.flash === "card_saved" && (
+        <p className="mt-2 text-xs rounded p-2 border leading-relaxed bg-green-50 border-green-200 text-green-800">
+          Card saved. Your monthly bill will be paid with it automatically.
+        </p>
+      )}
+      {billing.flash === "error" && (
+        <p className="mt-2 text-xs rounded p-2 border leading-relaxed bg-amber-50 border-amber-200 text-amber-800">
+          The card setup didn&rsquo;t go through. Nothing was charged. Please try again.
+        </p>
+      )}
+      <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-ink-600 leading-relaxed">
+        <p className="flex-1 min-w-[240px]">
+          {billing.cardLabel ? (
+            <>
+              Each month&rsquo;s total is paid automatically from your{" "}
+              <strong className="text-ink-800">{billing.cardLabel}</strong> on the 2nd of the next month. Stripe
+              emails you a receipt.
+            </>
+          ) : (
+            <>
+              Each month&rsquo;s total is billed on the 2nd of the next month. Save a card to have it paid
+              automatically; otherwise you&rsquo;ll get an email from Stripe with a link to pay.
+            </>
+          )}{" "}
+          Months under {min} are added to the next bill instead.
+        </p>
+        <a
+          href="/api/billing/card-setup"
+          className="shrink-0 text-xs font-medium rounded border border-ink-200 px-3 py-1.5 text-ink-800 hover:bg-ink-50"
+        >
+          {billing.cardLabel ? "Change card" : "Set up automatic payment"}
+        </a>
+      </div>
+      {billing.bills.length > 0 && (
+        <ul className="mt-3 divide-y divide-ink-100 text-xs">
+          {billing.bills.map((b) => (
+            <li key={b.period} className="flex items-baseline justify-between gap-3 py-1.5">
+              <span className="text-ink-700">{periodLabel(b.period)}</span>
+              <span className="flex items-baseline gap-3">
+                <span className="tabular-nums text-ink-700">{money(b.totalCents / 100)}</span>
+                <BillStatus bill={b} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function AppCostSkeleton() {
   return (
     <Shell>
@@ -117,18 +219,37 @@ async function load<T>(what: string, fn: () => Promise<T | null>): Promise<Loade
   }
 }
 
+async function loadBilling(accountId: string, flash: string | null): Promise<BillingInfo> {
+  if (!usageBillingEnabledFor(accountId)) return null;
+  try {
+    let bills = await listUsageBills(accountId);
+    // A bill still waiting on payment: ask Stripe whether it has been paid
+    // since (she may have just paid by link) before showing it as due.
+    if (bills.some((b) => b.status === "open" || b.status === "failed")) {
+      if ((await syncOpenUsageBills(accountId)) > 0) bills = await listUsageBills(accountId);
+    }
+    return { cardLabel: await getBillingCardLabel(accountId), bills, flash };
+  } catch (err) {
+    console.error("[app costs] couldn't load billing:", err);
+    return null;
+  }
+}
+
 export async function AppCostCard({
   accountId,
   timeZone,
   recallEnabled,
+  billingFlash = null,
 }: {
   accountId: string;
   timeZone: string | null;
   recallEnabled: boolean;
+  billingFlash?: string | null;
 }) {
-  const [recallRaw, database] = await Promise.all([
+  const [recallRaw, database, billing] = await Promise.all([
     load("notetaker", () => getNotetakerSpend(accountId, timeZone)),
     load("database", () => getDatabaseSpend()),
+    loadBilling(accountId, billingFlash),
   ]);
   // The notetaker is off and has nothing to report: leave its line out.
   const recall =
@@ -139,17 +260,19 @@ export async function AppCostCard({
     recallRaw.lastMonth.bots === 0
       ? null
       : recallRaw;
-  if (!recall && !database) return null;
-  return <AppCostView recall={recall} database={database} />;
+  if (!recall && !database && !billing) return null;
+  return <AppCostView recall={recall} database={database} billing={billing} />;
 }
 
 /** The card's body, given the numbers. Kept apart from the fetching. */
 export function AppCostView({
   recall,
   database,
+  billing = null,
 }: {
   recall: Loaded<NotetakerSpend>;
   database: Loaded<DatabaseSpend>;
+  billing?: BillingInfo;
 }) {
   const r = recall && recall !== "error" ? recall : null;
   const d = database && database !== "error" ? database : null;
@@ -174,6 +297,8 @@ export function AppCostView({
           database={pick(database, d?.lastMonth)}
         />
       </div>
+
+      {billing && <Billing billing={billing} />}
 
       <div className="mt-4 pt-4 border-t border-ink-100 text-[11px] text-ink-500 leading-relaxed space-y-1">
         <p>

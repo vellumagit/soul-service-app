@@ -882,6 +882,14 @@ export const practitionerSettings = pgTable("practitioner_settings", {
     withTimezone: true,
   }),
 
+  // ── Usage billing (she pays the app's running costs) ────────────────────
+  // Her customer on the PLATFORM Stripe account — separate from her own
+  // connected account above. billingCardLabel is the saved card for display
+  // ("Visa •••• 4242"); null = no card, so bills go out as pay links.
+  // See src/lib/usage-billing.ts.
+  billingCustomerId: text("billing_customer_id"),
+  billingCardLabel: text("billing_card_label"),
+
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -1738,3 +1746,46 @@ export const leadMagnets = pgTable(
 );
 
 export type LeadMagnet = typeof leadMagnets.$inferSelect;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// usage_bills — one row per account per month of the app's running costs
+// (Recall notetaker + Neon database) that the practitioner pays back.
+//
+// status: "creating" (claimed by a cron tick, Stripe call in flight) →
+// "open" (invoice sent / charge pending) → "paid"; or "failed" (card
+// declined — still payable via hosted_invoice_url), "void", or
+// "carried_forward" (under the minimum; billed_in_period names the bill that
+// picked it up). The unique (account, period) index stops double-billing.
+// ─────────────────────────────────────────────────────────────────────────────
+export const usageBills = pgTable(
+  "usage_bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    /** "2026-11" */
+    period: text("period").notNull(),
+    notetakerCents: integer("notetaker_cents").notNull().default(0),
+    databaseCents: integer("database_cents").notNull().default(0),
+    carriedInCents: integer("carried_in_cents").notNull().default(0),
+    totalCents: integer("total_cents").notNull().default(0),
+    currency: text("currency").notNull().default("usd"),
+    status: text("status").notNull(),
+    billedInPeriod: text("billed_in_period"),
+    stripeInvoiceId: text("stripe_invoice_id"),
+    hostedInvoiceUrl: text("hosted_invoice_url"),
+    error: text("error"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    accountPeriodIdx: uniqueIndex("usage_bills_account_period_idx").on(
+      t.accountId,
+      t.period
+    ),
+  })
+);
+
+export type UsageBill = typeof usageBills.$inferSelect;

@@ -43,10 +43,11 @@ export default async function SettingsPage({
     reason?: string;
     stripe?: string;
     tab?: string;
+    billing?: string;
   }>;
 }) {
   const { email: userEmail, accountId } = await requireSession();
-  const { google, email, reason, stripe, tab } = await searchParams;
+  const { google, email, reason, stripe, tab, billing } = await searchParams;
 
   const [
     settings,
@@ -148,6 +149,7 @@ export default async function SettingsPage({
               accountId={accountId}
               timeZone={settings.timezone}
               recallEnabled={settings.recallEnabled}
+              billingFlash={billing ?? null}
             />
           </Suspense>
         </SettingsPanel>

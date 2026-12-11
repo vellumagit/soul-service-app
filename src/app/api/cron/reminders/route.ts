@@ -117,6 +117,24 @@ export async function GET(request: Request) {
     }
   }
 
+  // Monthly usage bill (notetaker + database) for the practitioner, and a
+  // read-back of any bill still waiting on payment. Daily window: the bill is
+  // due from the 2nd of the month and the claim row makes it run once, so a
+  // missed day just bills on the next. No-op unless USAGE_BILLING_ACCOUNT_ID
+  // is set. Best-effort.
+  let usageBilling: unknown = null;
+  if (runDailyMaintenance) {
+    try {
+      const { runMonthlyUsageBilling, syncOpenUsageBills } = await import("@/lib/usage-billing");
+      const result = await runMonthlyUsageBilling(nowUtc);
+      const synced = await syncOpenUsageBills();
+      usageBilling = { ...result, synced };
+    } catch (err) {
+      console.error("[cron] usage billing failed", err);
+      degraded.push(`usageBilling: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   return NextResponse.json({
     ok: degraded.length === 0,
     degraded,
@@ -127,5 +145,6 @@ export async function GET(request: Request) {
     recurringCircles,
     prunedCircles,
     recurringSessions,
+    usageBilling,
   });
 }

@@ -77,6 +77,31 @@ async function computeSpend(accountId: string, timeZone: string): Promise<Noteta
   };
 }
 
+/** One whole month's notetaker totals, uncached — for the monthly bill.
+ *  `month0` is 0-based; the month runs midnight-to-midnight in `timeZone`. */
+export async function notetakerTotalsForMonth(
+  accountId: string,
+  timeZone: string | null,
+  year: number,
+  month0: number
+): Promise<SpendTotals> {
+  const tz = resolveTimeZone(timeZone);
+  const from = zonedWallTimeToUtc(year, month0, 1, 0, 0, tz);
+  const to = zonedWallTimeToUtc(month0 === 11 ? year + 1 : year, (month0 + 1) % 12, 1, 0, 0, tz);
+  const bots = await listRecallBots({ from, to, metadata: { accountId } });
+  const t = empty();
+  for (const b of bots) {
+    const u = analyseRecallBot(b);
+    if (u.outcome === "never_started") continue;
+    t.bots++;
+    t.billedSec += u.billedSec;
+    t.recordedSec += u.recordedSec;
+    if (u.outcome === "recorded") t.recorded++;
+  }
+  t.cost = estimateCost(t.billedSec, t.recordedSec);
+  return t;
+}
+
 const cachedSpend = unstable_cache(
   // monthKey is unused in the body; it's in the arguments so the cache key
   // changes the moment a new month starts.
