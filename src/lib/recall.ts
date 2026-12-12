@@ -31,11 +31,11 @@ const RECALL_TIMEOUT_MS = 15_000;
 
 /** How long a bot knocks in the Meet lobby before giving up. Recall bills
  *  every second of it, and its default (1200s) made each un-admitted bot cost
- *  a full 20 minutes — about a third of all bot spend by December 2026. 600s
- *  is also Recall's documented maximum for Google Meet. If this changes,
+ *  a full 20 minutes — about a third of all bot spend by December 2026. Anyone
+ *  who wants it later adds it again from the session card. If this changes,
  *  update the "gives up after N minutes" copy in RecallBotChip, resend.ts and
  *  help-prompt.ts. */
-export const WAITING_ROOM_TIMEOUT_SECONDS = 600;
+export const WAITING_ROOM_TIMEOUT_SECONDS = 300;
 
 export function recallConfigured(): boolean {
   return (
