@@ -1,10 +1,9 @@
 import "server-only";
 
 /**
- * Recurring weekly Circles. When a group has `recurrenceEnabled`, this keeps
- * the next N weeks filled with a session on the configured weekday + time
- * (interpreted in the practice timezone), so the storefront always has an open
- * seat and she never schedules manually.
+ * Recurring Circles. When a group has `recurrenceEnabled`, this keeps the next
+ * weeks or months filled at the configured day + time (interpreted in the
+ * practice timezone), so the storefront always has an open seat.
  *
  * Runs BOTH immediately when she saves the rhythm (scoped to one group) and
  * hourly from the reminders cron (all groups) to top the window up as time
@@ -36,7 +35,9 @@ function dateKey(year: number, month0: number, day: number): string {
 type RecurringGroup = {
   id: string;
   accountId: string;
+  recurrenceFrequency: string;
   recurrenceWeekday: number | null;
+  recurrenceDayOfMonth: number | null;
   recurrenceTime: string | null;
   recurrenceWeeksAhead: number;
   defaultCapacity: number;
@@ -49,9 +50,19 @@ async function ensureForGroup(
   tz: string,
   now: Date
 ): Promise<number> {
+  const frequency = group.recurrenceFrequency === "monthly" ? "monthly" : "weekly";
   const weekday = group.recurrenceWeekday;
+  const dayOfMonth = group.recurrenceDayOfMonth;
   const time = group.recurrenceTime;
-  if (weekday == null || weekday < 0 || weekday > 6 || !time) return 0;
+  if (
+    (frequency === "weekly" &&
+      (weekday == null || weekday < 0 || weekday > 6)) ||
+    (frequency === "monthly" &&
+      (dayOfMonth == null || dayOfMonth < 1 || dayOfMonth > 31)) ||
+    !time
+  ) {
+    return 0;
+  }
   const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
   if (!m) return 0;
   const hour = Number(m[1]);
@@ -62,9 +73,9 @@ async function ensureForGroup(
 
   // Existing sessions from ~now forward → dedupe keys (tz day), so we never
   // double-book. We include CANCELLED sessions on purpose: if she cancelled a
-  // recurring occurrence, that week is intentionally handled ("skip this one")
-  // and must NOT be regenerated on the next top-up. To move a week, she cancels
-  // it (stays skipped) and schedules a one-off on the new day.
+  // recurring occurrence, that date is intentionally handled ("skip this
+  // one") and must NOT be regenerated on the next top-up. To move it, she
+  // cancels it (stays skipped) and schedules a one-off on the new day.
   const existing = await db
     .select({
       scheduledAt: groupSessions.scheduledAt,
@@ -86,20 +97,46 @@ async function ensureForGroup(
     taken.add(dateKey(ymd.year, ymd.month0, ymd.day));
   }
 
-  // Walk calendar days from today (in tz) forward; create the matching weekday.
+  // Build candidates in calendar time so recurrence stays anchored to the
+  // chosen weekday or month date across timezone and DST changes.
   const today = zonedYearMonthDay(now, tz);
-  const base = Date.UTC(today.year, today.month0, today.day);
+  const candidateDates: { year: number; month0: number; day: number }[] = [];
+  if (frequency === "monthly") {
+    const monthlyDay = dayOfMonth;
+    if (monthlyDay == null) return 0;
+    const monthsAhead = 4;
+    for (let offset = 0; offset <= monthsAhead; offset++) {
+      const month = new Date(Date.UTC(today.year, today.month0 + offset, 1));
+      const year = month.getUTCFullYear();
+      const month0 = month.getUTCMonth();
+      const lastDay = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+      candidateDates.push({
+        year,
+        month0,
+        day: Math.min(monthlyDay, lastDay),
+      });
+    }
+  } else {
+    const base = Date.UTC(today.year, today.month0, today.day);
+    for (let i = 0; i <= weeksAhead * 7; i++) {
+      const d = new Date(base + i * 24 * 60 * 60 * 1000);
+      if (d.getUTCDay() === weekday) {
+        candidateDates.push({
+          year: d.getUTCFullYear(),
+          month0: d.getUTCMonth(),
+          day: d.getUTCDate(),
+        });
+      }
+    }
+  }
+
   let created = 0;
-  for (let i = 0; i <= weeksAhead * 7; i++) {
-    const d = new Date(base + i * 24 * 60 * 60 * 1000);
-    if (d.getUTCDay() !== weekday) continue;
-    const y = d.getUTCFullYear();
-    const mo = d.getUTCMonth();
-    const da = d.getUTCDate();
-    const key = dateKey(y, mo, da);
+  for (const candidate of candidateDates) {
+    const { year, month0, day } = candidate;
+    const key = dateKey(year, month0, day);
     if (taken.has(key)) continue;
 
-    const instant = zonedWallTimeToUtc(y, mo, da, hour, minute, tz);
+    const instant = zonedWallTimeToUtc(year, month0, day, hour, minute, tz);
     if (instant.getTime() <= now.getTime()) continue; // don't create past slots
 
     const [made] = await db
@@ -151,7 +188,7 @@ export async function pruneEmptyCancelledCircleSessions(): Promise<number> {
         eq(groupSessions.status, "cancelled"),
         lt(groupSessions.updatedAt, cutoff),
         // PAST occurrences only. A FUTURE cancelled session is a deliberate
-        // "skip this week" marker that ensureForGroup counts as taken —
+        // "skip this date" marker that ensureForGroup counts as taken —
         // deleting it would let the recurrence top-up resurrect the very
         // Circle she cancelled (Google event and all) on the next tick.
         lt(groupSessions.scheduledAt, new Date()),
@@ -187,7 +224,9 @@ export async function ensureRecurringCircleSessions(opts?: {
     .select({
       id: groups.id,
       accountId: groups.accountId,
+      recurrenceFrequency: groups.recurrenceFrequency,
       recurrenceWeekday: groups.recurrenceWeekday,
+      recurrenceDayOfMonth: groups.recurrenceDayOfMonth,
       recurrenceTime: groups.recurrenceTime,
       recurrenceWeeksAhead: groups.recurrenceWeeksAhead,
       defaultCapacity: groups.defaultCapacity,

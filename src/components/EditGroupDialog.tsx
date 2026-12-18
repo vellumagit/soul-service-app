@@ -4,7 +4,7 @@
 // description, seats, length, price + currency, payment instructions, and
 // whether it's public. Opens from the "Edit" button on the group detail page,
 // pre-filled, and submits to updateGroup (which revalidates in place — no
-// redirect). Frequency lives in the separate "Weekly rhythm" panel.
+// redirect). Frequency lives in the separate "Automatic rhythm" panel.
 
 import { useState } from "react";
 import { Modal } from "./Modal";

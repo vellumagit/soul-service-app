@@ -2,7 +2,7 @@
 
 // Archive / restore a Circle. Archiving keeps every record (sign-ups,
 // payments, who came) but takes the Circle off her Circles list and her
-// storefront and stops its weekly rhythm — the tidy-up for a Circle that
+// storefront and stops its automatic rhythm — the tidy-up for a Circle that
 // delete rightly refuses (it has real history). Restoring brings it back
 // unpublished, so nothing reappears on her page by surprise.
 
@@ -44,7 +44,7 @@ export function ArchiveGroupButton({
     }
     if (
       !confirm(
-        `Archive “${groupName}”?\n\nIt leaves your Circles list and your page, and its weekly rhythm stops. Upcoming sessions nobody signed up for are cancelled. All records stay, and you can restore it any time.`
+        `Archive “${groupName}”?\n\nIt leaves your Circles list and your page, and its automatic rhythm stops. Upcoming sessions nobody signed up for are cancelled. All records stay, and you can restore it any time.`
       )
     ) {
       return;

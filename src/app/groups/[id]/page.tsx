@@ -345,7 +345,9 @@ export default async function GroupDetailPage({
         <GroupRecurrencePanel
           groupId={group.id}
           enabled={group.recurrenceEnabled}
+          frequency={group.recurrenceFrequency === "monthly" ? "monthly" : "weekly"}
           weekday={group.recurrenceWeekday}
+          dayOfMonth={group.recurrenceDayOfMonth}
           time={group.recurrenceTime}
         />
       )}

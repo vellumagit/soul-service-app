@@ -321,7 +321,7 @@ export async function archiveGroup(id: string): Promise<ArchiveGroupResult> {
 }
 
 /** Bring an archived Circle back onto the Circles list. It comes back
- *  UNPUBLISHED and with no weekly rhythm — she turns those on again on
+ *  UNPUBLISHED and with no automatic rhythm — she turns those on again on
  *  purpose, so restoring never surprises anyone on the storefront. */
 export async function unarchiveGroup(id: string): Promise<{ ok: true }> {
   const { accountId } = await requireSession();
@@ -334,9 +334,9 @@ export async function unarchiveGroup(id: string): Promise<{ ok: true }> {
   return { ok: true };
 }
 
-// Turn a group's weekly auto-scheduling on/off + set its day & time. On save we
-// immediately populate the next weeks so she sees them right away; the reminders
-// cron tops the window up hourly thereafter. See src/lib/recurring-circles.ts.
+// Turn a group's auto-scheduling on/off + set its cadence, day & time. On save
+// we immediately populate the upcoming sessions; the reminders cron tops the
+// window up hourly thereafter. See src/lib/recurring-circles.ts.
 export async function setGroupRecurrence(formData: FormData): Promise<void> {
   const { accountId } = await requireSession();
   const id = String(formData.get("id") ?? "");
@@ -344,29 +344,49 @@ export async function setGroupRecurrence(formData: FormData): Promise<void> {
 
   // Verify ownership.
   const [group] = await db
-    .select({ id: groups.id })
+    .select({
+      id: groups.id,
+      recurrenceFrequency: groups.recurrenceFrequency,
+      recurrenceWeekday: groups.recurrenceWeekday,
+      recurrenceDayOfMonth: groups.recurrenceDayOfMonth,
+      recurrenceTime: groups.recurrenceTime,
+    })
     .from(groups)
     .where(and(eq(groups.accountId, accountId), eq(groups.id, id)))
     .limit(1);
   if (!group) return;
 
   const wantsOn = formData.get("recurrenceEnabled") === "true";
-  let weekday: number | null = null;
-  let time: string | null = null;
+  let frequency = group.recurrenceFrequency === "monthly" ? "monthly" : "weekly";
+  let weekday = group.recurrenceWeekday;
+  let dayOfMonth = group.recurrenceDayOfMonth;
+  let time = group.recurrenceTime;
+  let validSchedule = true;
   if (wantsOn) {
-    const w = parseInt(String(formData.get("recurrenceWeekday") ?? ""), 10);
-    weekday = Number.isInteger(w) && w >= 0 && w <= 6 ? w : null;
+    frequency =
+      formData.get("recurrenceFrequency") === "monthly" ? "monthly" : "weekly";
     const t = String(formData.get("recurrenceTime") ?? "").trim();
     time = /^\d{1,2}:\d{2}$/.test(t) ? t : null;
+    if (frequency === "monthly") {
+      const day = parseInt(String(formData.get("recurrenceDayOfMonth") ?? ""), 10);
+      dayOfMonth = Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+      validSchedule = dayOfMonth != null;
+    } else {
+      const w = parseInt(String(formData.get("recurrenceWeekday") ?? ""), 10);
+      weekday = Number.isInteger(w) && w >= 0 && w <= 6 ? w : null;
+      validSchedule = weekday != null;
+    }
+    validSchedule = validSchedule && time != null;
   }
-  // Only truly "on" if we have a valid day AND time.
-  const enabled = wantsOn && weekday != null && time != null;
+  const enabled = wantsOn && validSchedule;
 
   await db
     .update(groups)
     .set({
       recurrenceEnabled: enabled,
+      recurrenceFrequency: frequency,
       recurrenceWeekday: weekday,
+      recurrenceDayOfMonth: dayOfMonth,
       recurrenceTime: time,
       updatedAt: new Date(),
     })

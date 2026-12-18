@@ -1,7 +1,7 @@
 "use client";
 
-// "Weekly rhythm" panel on a group's detail page. Turns on automatic weekly
-// scheduling so the storefront always has the next few weeks of open seats —
+// Automatic Circle rhythm panel on a group's detail page. Turns on recurring
+// scheduling so the storefront always has upcoming open seats —
 // the "fill seats as a lead engine" workflow. Submits to setGroupRecurrence,
 // which saves the config and immediately generates the upcoming sessions.
 
@@ -22,15 +22,20 @@ const WEEKDAYS = [
 export function GroupRecurrencePanel({
   groupId,
   enabled,
+  frequency,
   weekday,
+  dayOfMonth,
   time,
 }: {
   groupId: string;
   enabled: boolean;
+  frequency: "weekly" | "monthly";
   weekday: number | null;
+  dayOfMonth: number | null;
   time: string | null;
 }) {
   const [on, setOn] = useState(enabled);
+  const [cadence, setCadence] = useState<"weekly" | "monthly">(frequency);
   const [pending, start] = useTransition();
 
   return (
@@ -41,10 +46,15 @@ export function GroupRecurrencePanel({
             await setGroupRecurrence(fd);
             notify({
               kind: "success",
-              title: fd.get("recurrenceEnabled") === "true" ? "Rhythm saved" : "Rhythm turned off",
+              title:
+                fd.get("recurrenceEnabled") === "true"
+                  ? "Rhythm saved"
+                  : "Rhythm turned off",
               body:
                 fd.get("recurrenceEnabled") === "true"
-                  ? "The next few weeks are on your calendar and the storefront."
+                  ? cadence === "monthly"
+                    ? "The next few months are on your calendar and the storefront."
+                    : "The next few weeks are on your calendar and the storefront."
                   : undefined,
               ttlMs: 4000,
             });
@@ -62,7 +72,7 @@ export function GroupRecurrencePanel({
       <input type="hidden" name="id" value={groupId} />
 
       <div className="text-[10px] uppercase tracking-wider font-mono text-ink-500 mb-2">
-        Weekly rhythm
+        Automatic rhythm
       </div>
 
       <label className="flex items-start gap-2.5 cursor-pointer">
@@ -75,9 +85,9 @@ export function GroupRecurrencePanel({
           className="rounded border-ink-300 mt-0.5"
         />
         <span className="text-sm text-ink-700 leading-snug">
-          Automatically schedule this Circle every week
+          Automatically schedule this Circle
           <span className="block text-[11px] text-ink-500 italic mt-0.5">
-            Keeps the next 4 weeks filled on your storefront so there&apos;s
+            Keeps upcoming dates filled on your storefront so there&apos;s
             always a seat to book — no manual scheduling.
           </span>
         </span>
@@ -87,20 +97,58 @@ export function GroupRecurrencePanel({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
           <label className="block">
             <span className="text-xs uppercase tracking-wider text-ink-500 font-mono">
-              Day
+              Frequency
             </span>
             <select
-              name="recurrenceWeekday"
-              defaultValue={weekday ?? 2}
+              name="recurrenceFrequency"
+              value={cadence}
+              onChange={(e) =>
+                setCadence(e.target.value === "monthly" ? "monthly" : "weekly")
+              }
               className="mt-1.5 w-full px-2.5 py-1.5 text-sm border border-ink-200 rounded-md bg-white"
             >
-              {WEEKDAYS.map((d) => (
-                <option key={d.v} value={d.v}>
-                  {d.label}
-                </option>
-              ))}
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
             </select>
           </label>
+          {cadence === "weekly" ? (
+            <label className="block">
+              <span className="text-xs uppercase tracking-wider text-ink-500 font-mono">
+                Day
+              </span>
+              <select
+                name="recurrenceWeekday"
+                defaultValue={weekday ?? 2}
+                className="mt-1.5 w-full px-2.5 py-1.5 text-sm border border-ink-200 rounded-md bg-white"
+              >
+                {WEEKDAYS.map((d) => (
+                  <option key={d.v} value={d.v}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="block">
+              <span className="text-xs uppercase tracking-wider text-ink-500 font-mono">
+                Day of month
+              </span>
+              <select
+                name="recurrenceDayOfMonth"
+                defaultValue={dayOfMonth ?? 1}
+                className="mt-1.5 w-full px-2.5 py-1.5 text-sm border border-ink-200 rounded-md bg-white"
+              >
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+              <span className="block text-[11px] text-ink-500 italic mt-1">
+                Shorter months use their last day.
+              </span>
+            </label>
+          )}
           <label className="block">
             <span className="text-xs uppercase tracking-wider text-ink-500 font-mono">
               Time
