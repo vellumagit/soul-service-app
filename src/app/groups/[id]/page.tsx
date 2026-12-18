@@ -29,6 +29,7 @@ import { AddCircleAttendeeInline } from "@/components/AddCircleAttendeeInline";
 import { EditGroupDialog } from "@/components/EditGroupDialog";
 import { DeleteGroupButton } from "@/components/DeleteGroupButton";
 import { ArchiveGroupButton } from "@/components/ArchiveGroupButton";
+import { DeletePastCircleSessionButton } from "@/components/DeletePastCircleSessionButton";
 import { resolveCircleMeetingUrl } from "@/lib/circle-fulfillment";
 
 export const dynamic = "force-dynamic";
@@ -685,9 +686,9 @@ export default async function GroupDetailPage({
 
       {past.length > 0 && (
         <section>
-          {/* Past sessions are history, not working surface — a weekly circle
-              adds one every week, so a flat list of full-width cards buries the
-              page within a couple of months. Collapsed by default, compact rows
+          {/* Past sessions are history, not working surface — recurring circles
+              can add dates every week or month, so a flat list of full-width cards
+              buries the page within a couple of months. Collapsed by default, compact rows
               inside, newest first, and the ones that actually gathered people
               read louder than the cancelled/empty ones. */}
           <details className="paper-card px-4 py-3 group">
@@ -710,11 +711,18 @@ export default async function GroupDetailPage({
                 Hide
               </span>
             </summary>
+            <p className="text-[11px] text-ink-500 mt-2">
+              Empty past sessions can be deleted here. Sessions with sign-up
+              history stay in your records.
+            </p>
 
             <ol className="mt-3 border-t border-ink-100 divide-y divide-ink-100">
               {pastSorted.map((s) => {
                 const quiet =
                   s.status === "cancelled" || s.attendeeCount === 0;
+                const hasAttendeeHistory =
+                  (attendeesBySession.get(s.id)?.length ?? 0) > 0;
+                const isPast = new Date(s.scheduledAt).getTime() < now;
                 return (
                   <li
                     key={s.id}
@@ -748,6 +756,20 @@ export default async function GroupDetailPage({
                         {s.topic}
                       </span>
                     )}
+                    {hasAttendeeHistory ? (
+                      <span className="text-[11px] text-ink-400 italic">
+                        Kept for sign-up history
+                      </span>
+                    ) : isPast ? (
+                        <DeletePastCircleSessionButton
+                          sessionId={s.id}
+                          scheduledAtLabel={formatWhen(
+                            new Date(s.scheduledAt),
+                            locale,
+                            practiceTz
+                          )}
+                        />
+                    ) : null}
                     {/* A cancelled Circle that hasn't happened yet can come back. */}
                     {s.status === "cancelled" &&
                       new Date(s.scheduledAt).getTime() > now && (
@@ -768,10 +790,10 @@ export default async function GroupDetailPage({
         </section>
       )}
 
-      {/* Tidy-up — deliberately last and quiet. Archive keeps every record;
+      {/* Tidy-up — deliberately last. Archive keeps every record;
           delete refuses once there's real history (a payment, or a session
           that actually met) and points to Archive instead. */}
-      <div className="mt-10 pt-4 border-t border-ink-100 flex items-center justify-end gap-5 flex-wrap">
+      <div className="mt-10 pt-4 border-t border-ink-100 flex items-center justify-end gap-2 flex-wrap">
         {!group.archivedAt && (
           <ArchiveGroupButton
             groupId={group.id}

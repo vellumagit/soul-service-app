@@ -1,6 +1,6 @@
 "use client";
 
-// Quiet danger-zone control at the bottom of a Circle's page. The server
+// Destructive danger-zone action at the bottom of a Circle's page. The server
 // action refuses to delete a Circle with any sign-up history (records are
 // part of her books), so this is only destructive for empty/mistake
 // Circles — still, it double-confirms.
@@ -52,8 +52,9 @@ export function DeleteGroupButton({ groupId, groupName }: Props) {
     <button
       type="button"
       onClick={onClick}
-      disabled={pending} aria-busy={pending}
-      className="text-[11px] text-ink-400 hover:text-rose-700 disabled:opacity-50"
+      disabled={pending}
+      aria-busy={pending}
+      className="px-3 py-2 text-sm font-medium rounded-md border border-rose-200 bg-rose-50 text-rose-800 hover:border-rose-300 hover:bg-rose-100 disabled:opacity-50 transition-colors"
     >
       {pending ? "Deleting…" : "Delete this Circle"}
     </button>

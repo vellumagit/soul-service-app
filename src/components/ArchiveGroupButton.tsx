@@ -15,15 +15,15 @@ interface Props {
   groupId: string;
   groupName: string;
   archived: boolean;
-  /** "quiet" = the small danger-zone link; "button" = the banner's button. */
-  look?: "quiet" | "button";
+  /** Use the filled treatment for the archived-Circle banner action. */
+  look?: "button";
 }
 
 export function ArchiveGroupButton({
   groupId,
   groupName,
   archived,
-  look = "quiet",
+  look,
 }: Props) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -91,7 +91,7 @@ export function ArchiveGroupButton({
       className={
         look === "button"
           ? "px-3 py-1.5 text-[13px] font-medium rounded-md bg-ink-900 hover:bg-ink-800 text-white disabled:opacity-50"
-          : "text-[11px] text-ink-500 hover:text-ink-900 disabled:opacity-50"
+          : "px-3 py-2 text-sm font-medium rounded-md border border-ink-300 bg-white text-ink-800 hover:border-ink-400 hover:bg-ink-50 disabled:opacity-50 transition-colors"
       }
     >
       {label}

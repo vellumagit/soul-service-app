@@ -1117,6 +1117,85 @@ export async function cancelGroupSession(
   return { ok: true, notified, refundsQueued };
 }
 
+export type DeletePastGroupSessionResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+export async function deletePastGroupSession(
+  id: string
+): Promise<DeletePastGroupSessionResult> {
+  const { accountId } = await requireSession();
+  const now = new Date();
+  const [session] = await db
+    .select({
+      id: groupSessions.id,
+      groupId: groupSessions.groupId,
+      scheduledAt: groupSessions.scheduledAt,
+      googleEventId: groupSessions.googleEventId,
+    })
+    .from(groupSessions)
+    .where(and(eq(groupSessions.accountId, accountId), eq(groupSessions.id, id)))
+    .limit(1);
+  if (!session) return { ok: false, error: "Circle session not found." };
+  if (session.scheduledAt.getTime() >= now.getTime()) {
+    return { ok: false, error: "Only a past Circle session can be deleted." };
+  }
+
+  const [{ historyCount }] = await db
+    .select({ historyCount: sql<number>`COUNT(*)::int` })
+    .from(groupAttendees)
+    .where(eq(groupAttendees.groupSessionId, id));
+  if (historyCount > 0) {
+    return {
+      ok: false,
+      error:
+        "This session has sign-up history, so it is kept with your records.",
+    };
+  }
+
+  if (session.googleEventId) {
+    const { removeCircleFromGoogle } = await import("./circle-google");
+    const removed = await removeCircleFromGoogle(id);
+    if (!removed) {
+      return {
+        ok: false,
+        error:
+          "Couldn't remove this session from Google Calendar, so it wasn't deleted. Check your Google Calendar connection and try again.",
+      };
+    }
+  }
+
+  const [deleted] = await db
+    .delete(groupSessions)
+    .where(
+      and(
+        eq(groupSessions.accountId, accountId),
+        eq(groupSessions.id, id),
+        sql`${groupSessions.scheduledAt} < ${now}`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${groupAttendees}
+          WHERE ${groupAttendees.groupSessionId} = ${groupSessions.id}
+        )`
+      )
+    )
+    .returning({ groupId: groupSessions.groupId });
+  if (!deleted) {
+    return {
+      ok: false,
+      error:
+        "This session changed or gained sign-up history. Refresh the page and try again.",
+    };
+  }
+
+  revalidatePath(`/groups/${session.groupId}`);
+  revalidatePath("/groups");
+  revalidatePath(`/circles/${id}`);
+  revalidatePath("/calendar");
+  revalidatePath("/today");
+  revalidatePath("/");
+  return { ok: true };
+}
+
 export type DeleteGroupResult = { ok: true } | { ok: false; error: string };
 
 // Delete a Circle outright. Guarded by REAL history, not mere sign-ups:

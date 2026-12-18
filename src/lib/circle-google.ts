@@ -186,7 +186,7 @@ export async function syncCircleToGoogle(
  *  Google emails the invitees that it's off, which is what we want. */
 export async function removeCircleFromGoogle(
   groupSessionId: string
-): Promise<void> {
+): Promise<boolean> {
   const [row] = await db
     .select({
       id: groupSessions.id,
@@ -196,7 +196,7 @@ export async function removeCircleFromGoogle(
     .from(groupSessions)
     .where(eq(groupSessions.id, groupSessionId))
     .limit(1);
-  if (!row?.googleEventId) return;
+  if (!row?.googleEventId) return true;
   let removed = false;
   try {
     removed = await deleteCalendarEvent(row.accountId, row.googleEventId);
@@ -206,9 +206,10 @@ export async function removeCircleFromGoogle(
   // Only drop our ref once the event is verifiably gone. Nulling it on a
   // transient failure (or while Google is disconnected) orphaned the event
   // on her calendar — invitees still attached — with no way to retry.
-  if (!removed) return;
+  if (!removed) return false;
   await db
     .update(groupSessions)
     .set({ googleEventId: null, updatedAt: new Date() })
     .where(eq(groupSessions.id, row.id));
+  return true;
 }
