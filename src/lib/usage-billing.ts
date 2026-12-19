@@ -6,8 +6,8 @@
 // account — that one holds what clients pay her, and a Standard connected
 // account can't be debited by the platform anyway.
 //
-// Each month, on the 1st (her time) — in practice the daily ~04:00 UTC cron
-// tick, which in North American zones is the evening of the 1st:
+// Each month, on the 2nd (her time) — in practice the daily ~04:00 UTC cron
+// tick, which in North American zones is the evening of the 2nd:
 //   1. work out last month's notetaker + database cost (same maths as the
 //      Settings cost card);
 //   2. under the minimum → record it as "carried_forward"; it rides on the
@@ -199,10 +199,13 @@ export async function runMonthlyUsageBilling(now: Date = new Date()): Promise<Mo
   const row = await loadBillingRow(accountId);
   const tz = resolveTimeZone(row.timezone);
   const today = zonedYearMonthDay(now, tz);
-  // Any day of the new month (her time) bills the month before. The cron
-  // only calls this at ~04:00 UTC, so in her zone that's the evening of the
-  // 1st — long enough after midnight for the last bots to finish and Neon's
-  // usage (≈15 min behind) to settle. A missed day bills on the next.
+  // Wait until the 2nd in her timezone so Neon has an extra day to report the
+  // previous month's usage. The cron only calls this at ~04:00 UTC, so in
+  // North American zones that is the evening of the 2nd. A missed day bills
+  // on the next daily run.
+  if (today.day < 2) {
+    return { ran: false, reason: "waiting until the 2nd of the month" };
+  }
   const year = today.month0 === 0 ? today.year - 1 : today.year;
   const month0 = today.month0 === 0 ? 11 : today.month0 - 1;
   const period = periodOf(year, month0);
