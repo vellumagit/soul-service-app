@@ -85,7 +85,8 @@ export function utcMonthStarts(now: Date): { thisMonth: Date; lastMonth: Date } 
 }
 
 /** Usage and cost per UTC month, from the start of `from`'s month to now.
- *  Throws on a missing config or an API error. */
+ *  Throws on a missing config, an API error, or an answer with nothing for
+ *  this project — a wrong NEON_PROJECT_ID must never read as "$0". */
 export async function fetchNeonMonths(from: Date, now: Date = new Date()): Promise<NeonMonth[]> {
   const key = process.env.NEON_API_KEY;
   const orgId = process.env.NEON_ORG_ID;
@@ -133,6 +134,14 @@ export async function fetchNeonMonths(from: Date, now: Date = new Date()): Promi
         byMonth.set(k, acc);
       }
     }
+  }
+
+  if (byMonth.size === 0) {
+    const seen = (json.projects ?? []).map((p) => p.project_id).join(", ") || "none";
+    throw new Error(
+      `Neon returned no usage for project "${projectId}" (projects in the answer: ${seen}). ` +
+        "Check NEON_PROJECT_ID: it is the ID on the project's page in the Neon console."
+    );
   }
 
   return [...byMonth.entries()]

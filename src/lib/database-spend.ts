@@ -34,7 +34,7 @@ const cachedDatabaseSpend = unstable_cache(
   // changes the moment a new month starts.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async (_monthKey: string) => computeDatabaseSpend(),
-  ["database-spend-v1"],
+  ["database-spend-v2"],
   { revalidate: 3600 }
 );
 
