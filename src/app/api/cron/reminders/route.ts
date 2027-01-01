@@ -117,17 +117,17 @@ export async function GET(request: Request) {
     }
   }
 
-  // Monthly usage bill (notetaker + database) for the practitioner, and a
-  // read-back of any bill still waiting on payment. Daily window: the bill is
-  // due from the 2nd of the month and the claim row makes it run once, so a
-  // missed day just bills on the next. No-op unless USAGE_BILLING_ACCOUNT_ID
-  // is set. Best-effort.
+  // Monthly usage bill (notetaker + database) for the practitioner. Checked
+  // once an hour so it goes out as soon as last month's figures are final; the
+  // claim row makes it run once per month, and a failure retries next hour.
+  // Bills still waiting on payment are read back from Stripe once a day.
+  // No-op unless USAGE_BILLING_ACCOUNT_ID is set. Best-effort.
   let usageBilling: unknown = null;
-  if (runDailyMaintenance) {
+  if (nowUtc.getUTCMinutes() < 10) {
     try {
       const { runMonthlyUsageBilling, syncOpenUsageBills } = await import("@/lib/usage-billing");
       const result = await runMonthlyUsageBilling(nowUtc);
-      const synced = await syncOpenUsageBills();
+      const synced = runDailyMaintenance ? await syncOpenUsageBills() : 0;
       usageBilling = { ...result, synced };
     } catch (err) {
       console.error("[cron] usage billing failed", err);

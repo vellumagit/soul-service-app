@@ -95,10 +95,13 @@ export async function fetchNeonMonths(from: Date, now: Date = new Date()): Promi
     throw new Error("NEON_API_KEY, NEON_ORG_ID and NEON_PROJECT_ID must all be set.");
   }
 
+  // `to` must be the END of the current month. With monthly granularity Neon
+  // only returns a month if the whole of it fits the range: ask up to "now"
+  // and the month in progress is silently missing (seen live 2026-12-31).
+  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   const q = new URLSearchParams({
     from: new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1)).toISOString(),
-    // Whole hours only — the API works on hourly boundaries.
-    to: new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000).toISOString(),
+    to: monthEnd.toISOString(),
     granularity: "monthly",
     org_id: orgId,
     project_ids: projectId,

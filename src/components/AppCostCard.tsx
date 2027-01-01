@@ -167,12 +167,12 @@ function Billing({ billing }: { billing: NonNullable<BillingInfo> }) {
           {billing.cardLabel ? (
             <>
               Each month&rsquo;s total is paid automatically from your{" "}
-              <strong className="text-ink-800">{billing.cardLabel}</strong> on the 2nd of the next month. Stripe
+              <strong className="text-ink-800">{billing.cardLabel}</strong> on the 1st of the next month. Stripe
               emails you a receipt.
             </>
           ) : (
             <>
-              Each month&rsquo;s total is billed on the 2nd of the next month. Save a card to have it paid
+              Each month&rsquo;s total is billed on the 1st of the next month. Save a card to have it paid
               automatically; otherwise you&rsquo;ll get an email from Stripe with a link to pay.
             </>
           )}{" "}
@@ -248,7 +248,7 @@ export async function AppCostCard({
 }) {
   const [recallRaw, database, billing] = await Promise.all([
     load("notetaker", () => getNotetakerSpend(accountId, timeZone)),
-    load("database", () => getDatabaseSpend()),
+    load("database", () => getDatabaseSpend(timeZone)),
     loadBilling(accountId, billingFlash),
   ]);
   // The notetaker is off and has nothing to report: leave its line out.

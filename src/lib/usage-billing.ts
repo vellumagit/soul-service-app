@@ -6,8 +6,8 @@
 // account — that one holds what clients pay her, and a Standard connected
 // account can't be debited by the platform anyway.
 //
-// Each month, on the 2nd (her time) — in practice the daily ~04:00 UTC cron
-// tick, which in North American zones is the evening of the 2nd:
+// Each month, as soon as last month's figures are final — a few hours after it
+// ends, checked hourly by the cron (early on the 1st, her time):
 //   1. work out last month's notetaker + database cost (same maths as the
 //      Settings cost card);
 //   2. under the minimum → record it as "carried_forward"; it rides on the
@@ -30,7 +30,7 @@ import { getStripe, isStripeConfigured } from "./stripe";
 import { recallConfigured } from "./recall";
 import { neonConfigured, fetchNeonMonths } from "./neon-usage";
 import { notetakerTotalsForMonth } from "./notetaker-spend";
-import { resolveTimeZone, zonedYearMonthDay } from "./timezone";
+import { resolveTimeZone, zonedWallTimeToUtc, zonedYearMonthDay } from "./timezone";
 import { reportError } from "./observability";
 
 /** Bills under this ride on the next month instead (Stripe's fee on a $2
@@ -40,6 +40,9 @@ export const MIN_BILL_CENTS = Number(process.env.USAGE_BILLING_MIN_CENTS ?? 500)
 export const BILLING_CURRENCY = (process.env.USAGE_BILLING_CURRENCY ?? "usd").toLowerCase();
 /** Days to pay an emailed invoice (no saved card). */
 const DAYS_UNTIL_DUE = 14;
+/** Wait after a month ends before billing it. Neon's usage trails by up to
+ *  about an hour; this also lets a late notetaker finish. */
+const SETTLE_MS = 3 * 60 * 60 * 1000;
 
 export function usageBillingAccountId(): string | null {
   return process.env.USAGE_BILLING_ACCOUNT_ID || null;
@@ -199,12 +202,13 @@ export async function runMonthlyUsageBilling(now: Date = new Date()): Promise<Mo
   const row = await loadBillingRow(accountId);
   const tz = resolveTimeZone(row.timezone);
   const today = zonedYearMonthDay(now, tz);
-  // Wait until the 2nd in her timezone so Neon has an extra day to report the
-  // previous month's usage. The cron only calls this at ~04:00 UTC, so in
-  // North American zones that is the evening of the 2nd. A missed day bills
-  // on the next daily run.
-  if (today.day < 2) {
-    return { ran: false, reason: "waiting until the 2nd of the month" };
+  // Bill as soon as last month is complete: it has to be over both for her
+  // (the notetaker is counted in her timezone) and in UTC (how Neon counts),
+  // plus time for Neon's figures to arrive. A missed run bills on the next.
+  const monthStartHers = zonedWallTimeToUtc(today.year, today.month0, 1, 0, 0, tz).getTime();
+  const monthStartUtc = Date.UTC(today.year, today.month0, 1);
+  if (now.getTime() < Math.max(monthStartHers, monthStartUtc) + SETTLE_MS) {
+    return { ran: false, reason: "last month's figures are still settling" };
   }
   const year = today.month0 === 0 ? today.year - 1 : today.year;
   const month0 = today.month0 === 0 ? 11 : today.month0 - 1;
